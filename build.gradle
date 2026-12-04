@@ -16,7 +16,7 @@ java {
 // Java 컴파일러 메모리 설정
 tasks.withType(JavaCompile) {
 	options.fork = true
-	options.forkOptions.jvmArgs = ['-Xmx2g', '-XX:MaxMetaspaceSize=512m']
+	options.forkOptions.jvmArgs = ['-Xmx1g', '-XX:MaxMetaspaceSize=384m']
 }
 
 configurations {

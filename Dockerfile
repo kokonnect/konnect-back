@@ -2,14 +2,20 @@
 FROM gradle:8-jdk17 AS build
 WORKDIR /app
 
-COPY build.gradle settings.gradle ./
+COPY build.gradle settings.gradle gradle.properties ./
 COPY gradle gradle
-RUN gradle build -x test || true
+RUN gradle dependencies --no-daemon -Dorg.gradle.jvmargs="-Xms256m -Xmx1g -XX:MaxMetaspaceSize=384m" || true
 
 COPY . .
-RUN gradle build -x test
+RUN gradle bootJar -x test --no-daemon -Dorg.gradle.jvmargs="-Xms256m -Xmx1g -XX:MaxMetaspaceSize=384m"
 
 # runtime stage
-FROM eclipse-temurin:17-jdk-jammy
-COPY --from=build /app/build/libs/*.jar app.jar
-ENTRYPOINT ["java","-jar","/app.jar"]
+FROM eclipse-temurin:17-jre-jammy
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    tesseract-ocr \
+    tesseract-ocr-kor \
+    && mkdir -p /usr/share/tesseract-ocr/5 \
+    && ln -sfn /usr/share/tesseract-ocr/4.00/tessdata /usr/share/tesseract-ocr/5/tessdata \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /app/build/libs/*.jar /app.jar
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-Djava.security.egd=file:/dev/urandom", "-jar", "/app.jar"]

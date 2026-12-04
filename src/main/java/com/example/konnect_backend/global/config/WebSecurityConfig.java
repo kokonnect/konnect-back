@@ -46,7 +46,7 @@ public class WebSecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/", "/index.html", "/assets/**", "/favicon.ico").permitAll()
+                        .requestMatchers("/", "/index.html", "/assets/**", "/favicon.ico", "/actuator/health", "/actuator/health/**").permitAll()
                         // Swagger UI 관련 모든 경로 허용
                         .requestMatchers(
                                 "/swagger-ui.html",
@@ -112,7 +112,11 @@ public class WebSecurityConfig {
                 "ws://localhost:8080",
                 "http://localhost:3000",
                 "https://api.women-konnect.com",
-                "http://api.women-konnect.com"
+                "http://api.women-konnect.com",
+                "https://api.kkonnect.shop",
+                "http://api.kkonnect.shop",
+                "https://kkonnect.shop",
+                "https://www.kkonnect.shop"
         );
 
         config.setAllowedOrigins(allowedOrigins);
