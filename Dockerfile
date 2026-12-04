@@ -18,4 +18,4 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ln -sfn /usr/share/tesseract-ocr/4.00/tessdata /usr/share/tesseract-ocr/5/tessdata \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/build/libs/*.jar /app.jar
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-Djava.security.egd=file:/dev/urandom", "-jar", "/app.jar"]
+ENTRYPOINT ["java", "-XX:TieredStopAtLevel=1", "-Xmx288m", "-Xss512k", "-XX:+UseSerialGC", "-XX:MaxDirectMemorySize=32m", "-XX:ReservedCodeCacheSize=48m", "-Djava.security.egd=file:/dev/urandom", "-jar", "/app.jar"]
