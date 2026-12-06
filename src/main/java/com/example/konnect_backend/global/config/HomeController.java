@@ -11,4 +11,19 @@ public class HomeController {
         return "redirect:/swagger-ui/index.html";
     }
 
+    @GetMapping("/privacy")
+    public String privacy() {
+        return "forward:/privacy.html";
+    }
+
+    @GetMapping("/terms")
+    public String terms() {
+        return "forward:/terms.html";
+    }
+
+    @GetMapping("/support")
+    public String support() {
+        return "forward:/support.html";
+    }
+
 }
