@@ -2,6 +2,7 @@ package com.example.konnect_backend.domain.ai.infra;
 
 import com.example.konnect_backend.domain.ai.config.GeminiConfig;
 import com.example.konnect_backend.domain.ai.exception.DocumentAnalysisException;
+import com.example.konnect_backend.domain.ai.infra.llm.LlmRouteProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -46,7 +47,7 @@ class GeminiServiceTest {
     @BeforeEach
     void setUp() {
         geminiService = new GeminiService(config, rateLimitService, geminiRestTemplate,
-            objectMapper, discordService, tracker);
+            objectMapper, discordService, tracker, new LlmRouteProperties(), null);
 
         given(config.getApi()).willReturn(api);
         given(api.getBaseUrl()).willReturn("https://gemini.test");

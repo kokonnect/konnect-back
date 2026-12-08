@@ -12,6 +12,10 @@ import org.springframework.http.*;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
+import com.example.konnect_backend.domain.ai.infra.llm.*;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.util.StringUtils;
+import java.util.concurrent.ConcurrentHashMap;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -45,6 +49,10 @@ public class GeminiService {
     private final DiscordWebhookService discordService;
     private final LlmHealthTracker tracker;
 
+    private final LlmRouteProperties routes;
+    private final OpenAiCompatibleClient compatibleClient;
+    private final Map<String, Long> cooldowns = new ConcurrentHashMap<>();
+
     /**
      * 텍스트 생성 (모델 선호도 지정)
      *
@@ -55,14 +63,7 @@ public class GeminiService {
      */
     public GeminiCallResult generateContent(String prompt, double temperature, int maxTokens,
                                             boolean preferPrimary) {
-        String model = rateLimitService.getAvailableModel(preferPrimary);
-
-        if (model == null) {
-            log.error("사용 가능한 Gemini 모델이 없습니다 (일일 제한 도달)");
-            throw new DocumentAnalysisException(ErrorStatus.AI_SERVICE_UNAVAILABLE);
-        }
-
-        return callGeminiApi(model, prompt, null, temperature, maxTokens);
+        return route(null, prompt, null, temperature, maxTokens, preferPrimary);
     }
 
     /**
@@ -85,32 +86,88 @@ public class GeminiService {
     public GeminiCallResult generateContentWithImage(String prompt, String imageBase64,
                                                      String mimeType,
                                                      double temperature, int maxTokens) {
-        String model = rateLimitService.getVisionModel();
-
-        if (model == null) {
-            log.error("Vision 모델 사용 불가 (일일 제한 도달)");
-            throw new DocumentAnalysisException(ErrorStatus.AI_SERVICE_UNAVAILABLE);
-        }
-
-        return callGeminiApi(model, prompt, new ImageData(imageBase64, mimeType), temperature,
-            maxTokens);
+        return route(null, prompt, new ImageData(imageBase64, mimeType), temperature, maxTokens, true);
     }
 
     public GeminiCallResult call(String model, String prompt, double temperature, int maxTokens) {
-        return callGeminiApi(model, prompt, null, temperature, maxTokens);
+        return route(model, prompt, null, temperature, maxTokens, true);
     }
 
-    /**
-     * Gemini API 호출
-     */
+    private GeminiCallResult route(String explicitModel, String prompt, ImageData image,
+                                   double temperature, int maxTokens, boolean preferPrimary) {
+        List<String> failures = new ArrayList<>();
+        GeminiCallResult result = null;
+        String selected = "none";
+        try {
+            if (explicitModel == null || !explicitModel.startsWith("gemini")) {
+                String imageUrl = image == null ? null : "data:" + image.mimeType() + ";base64," + image.base64Data();
+                for (var candidate : routes.ordered()) {
+                    if (!candidate.configured() || cooling(candidate.getName(), failures)) continue;
+                    try {
+                        result = compatibleClient.call(candidate, explicitModel == null ? candidate.getModel() : explicitModel,
+                            prompt, imageUrl, temperature, maxTokens);
+                        selected = candidate.getName();
+                        return result;
+                    } catch (RouteFailure failure) {
+                        recordFailure(candidate.getName(), failure, failures);
+                    }
+                }
+            }
+            if (StringUtils.hasText(config.getApi().getKey()) && !cooling("gemini", failures)) {
+                String model = explicitModel;
+                if (model == null) {
+                    model = image == null ? rateLimitService.getAvailableModel(preferPrimary) : rateLimitService.getVisionModel();
+                } else if (!(model.contains("lite") ? rateLimitService.canUseLiteModel() : rateLimitService.canUsePrimaryModel())) {
+                    model = null;
+                }
+                if (model != null) {
+                    try {
+                        result = callGeminiApi(model, prompt, image, temperature, maxTokens);
+                        selected = "gemini";
+                        return result;
+                    } catch (RouteFailure failure) {
+                        recordFailure("gemini", failure, failures);
+                    }
+                } else {
+                    failures.add("gemini:quota");
+                }
+            }
+            throw new DocumentAnalysisException(ErrorStatus.AI_SERVICE_UNAVAILABLE);
+        } finally {
+            log.info("LLM route={} model={} fallback={}", selected, result == null ? "-" : result.model(),
+                String.join(",", failures));
+            LlmHealthTracker.StateChange change = tracker.recordAndCheck(result != null);
+
+            // 이벤트로 분리하는 것도 가능
+            if (change == LlmHealthTracker.StateChange.DOWN) {
+                log.error("LLM 장애 발생 확인 - 시각: {}", OffsetDateTime.now());
+                discordService.notifyStateChange(true);
+            } else if (change == LlmHealthTracker.StateChange.UP) {
+                log.info("LLM 장애 복구 확인 - 시각: {}", OffsetDateTime.now());
+                discordService.notifyStateChange(false);
+            }
+        }
+    }
+
+    private boolean cooling(String name, List<String> failures) {
+        if (cooldowns.getOrDefault(name, 0L) <= System.currentTimeMillis()) return false;
+        failures.add(name + ":cooldown");
+        return true;
+    }
+
+    private void recordFailure(String name, RouteFailure failure, List<String> failures) {
+        failures.add(name + ":" + failure.getMessage());
+        long now = System.currentTimeMillis();
+        long seconds = Math.min(failure.cooldownSeconds(), (Long.MAX_VALUE - now) / 1000);
+        if (seconds > 0) cooldowns.merge(name, now + seconds * 1000, Long::max);
+        if (!failure.retryable()) throw new DocumentAnalysisException(ErrorStatus.AI_SERVICE_UNAVAILABLE);
+    }
+
     private GeminiCallResult callGeminiApi(String model, String prompt, ImageData imageData,
                                            double temperature, int maxTokens) {
-        boolean success = false;
-
-        String url = String.format("%s/models/%s:generateContent?key=%s",
+        String url = String.format("%s/models/%s:generateContent",
             config.getApi().getBaseUrl(),
-            model,
-            config.getApi().getKey());
+            model);
 
         try {
             // 요청 본문 구성
@@ -118,6 +175,7 @@ public class GeminiService {
                 maxTokens);
 
             HttpHeaders headers = new HttpHeaders();
+            headers.set("x-goog-api-key", config.getApi().getKey());
             headers.setContentType(MediaType.APPLICATION_JSON);
 
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
@@ -132,20 +190,20 @@ public class GeminiService {
             );
 
             if (!response.getStatusCode().is2xxSuccessful()) {
-                log.error("Gemini API 오류: status={}, body={}", response.getStatusCode(),
-                    response.getBody());
-                throw new DocumentAnalysisException(ErrorStatus.AI_SERVICE_UNAVAILABLE);
+                throw new RouteFailure("response", true);
             }
 
             // 응답 파싱
-            GeminiResponse geminiResponse = parseResponse(response.getBody());
+            GeminiResponse geminiResponse = objectMapper.readValue(response.getBody(), GeminiResponse.class);
             String modelRawResponse = geminiResponse.getCandidates().get(0).getContent().getParts()
                 .get(0)
                 .getText();
+            if (!StringUtils.hasText(modelRawResponse)) throw new RouteFailure("empty", true);
             long inputTokens = geminiResponse.getUsageMetadata().getPromptTokenCount();
             long outputTokens = geminiResponse.getUsageMetadata().getCandidatesTokenCount();
             String usedModel = geminiResponse.getModelVersion();
             String finishReason = geminiResponse.getCandidates().get(0).getFinishReason();
+            if (finishReason != null && RouteFailure.policy(finishReason)) throw new RouteFailure("policy", false);
             GeminiCallResult result = new GeminiCallResult(modelRawResponse,
                 new TokenUsage((int) inputTokens, (int) outputTokens), maxTokens, usedModel,
                 finishReason);
@@ -155,23 +213,13 @@ public class GeminiService {
 
             log.debug("Gemini API 응답 완료: model={}, responseLength={}", model,
                 result.response().length());
-            success = true;
-
             return result;
+        } catch (RestClientResponseException e) {
+            throw RouteFailure.http(e);
+        } catch (RouteFailure e) {
+            throw e;
         } catch (Exception e) {
-            log.error("Gemini API 호출 실패: model={}, error={}", model, e.getMessage(), e);
-            throw new DocumentAnalysisException(ErrorStatus.AI_SERVICE_UNAVAILABLE);
-        } finally {
-            LlmHealthTracker.StateChange change = tracker.recordAndCheck(success);
-
-            // 이벤트로 분리하는 것도 가능
-            if (change == LlmHealthTracker.StateChange.DOWN) {
-                log.error("LLM 장애 발생 확인 - 시각: {}", OffsetDateTime.now());
-                discordService.notifyStateChange(true);
-            } else if (change == LlmHealthTracker.StateChange.UP) {
-                log.info("LLM 장애 복구 확인 - 시각: {}", OffsetDateTime.now());
-                discordService.notifyStateChange(false);
-            }
+            throw new RouteFailure("response", true);
         }
     }
 
@@ -215,18 +263,6 @@ public class GeminiService {
         requestBody.put("generationConfig", generationConfig);
 
         return requestBody;
-    }
-
-    private GeminiResponse parseResponse(String responseBody) {
-        try {
-            log.debug(responseBody);
-            return objectMapper.readValue(responseBody, GeminiResponse.class);
-        } catch (DocumentAnalysisException e) {
-            throw e;
-        } catch (Exception e) {
-            log.error("Gemini 응답 파싱 실패: {}", e.getMessage(), e);
-            throw new DocumentAnalysisException(ErrorStatus.AI_SERVICE_UNAVAILABLE);
-        }
     }
 
     /**
