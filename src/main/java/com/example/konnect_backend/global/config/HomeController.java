@@ -26,4 +26,9 @@ public class HomeController {
         return "forward:/support.html";
     }
 
+    @GetMapping("/account-deletion")
+    public String accountDeletion() {
+        return "forward:/account-deletion.html";
+    }
+
 }
