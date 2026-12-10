@@ -4,5 +4,6 @@ public enum Provider {
     GOOGLE,
     KAKAO,
     NAVER,
-    APPLE
+    APPLE,
+    REVIEW
 }

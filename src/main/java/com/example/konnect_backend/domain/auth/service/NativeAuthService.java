@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
+import com.example.konnect_backend.domain.user.entity.status.Language;
 
 /**
  * 네이티브 앱용 인증 서비스
@@ -75,24 +76,30 @@ public class NativeAuthService {
                 dataMergeService.mergeGuestToUser(deviceUuid, user.getId());
             }
 
-            String accessToken = jwtTokenProvider.createToken(user.getId(), "USER");
-            String refreshToken = jwtTokenProvider.createRefreshToken(user.getId());
-
-            String role = "USER";
-
-            return OAuthLoginResponse.memberLogin(
-                    accessToken,
-                    refreshToken,
-                    user.getId(),
-                    provider,
-                    role
-            );
+            return memberLogin(user, provider);
 
         }
 
         // 3. 신규 사용자 - 회원가입 필요
         log.info("신규 사용자 - 회원가입 필요: providerUserId={}", providerUserId);
         return OAuthLoginResponse.signUpRequired(providerUserId, provider,socialUserInfo.getEmail());
+    }
+
+    @Transactional
+    public OAuthLoginResponse loginReviewMember() {
+        SocialAccount account = socialAccountRepository.findByProviderAndProviderUserId(Provider.REVIEW, "reviewer")
+                .orElseGet(() -> {
+                    User user = userRepository.save(User.builder().name("Reviewer").language(Language.KOREAN).build());
+                    return socialAccountRepository.save(SocialAccount.builder()
+                            .user(user).provider(Provider.REVIEW).providerUserId("reviewer").build());
+                });
+        return memberLogin(account.getUser(), Provider.REVIEW);
+    }
+
+    private OAuthLoginResponse memberLogin(User user, Provider provider) {
+        Long id = user.getId();
+        return OAuthLoginResponse.memberLogin(jwtTokenProvider.createToken(id, "USER"),
+                jwtTokenProvider.createRefreshToken(id), id, provider, "USER");
     }
 
     /**
@@ -105,6 +112,9 @@ public class NativeAuthService {
     @Transactional
     public SignUpResponse signUp(NativeSignUpRequest request) {
         Provider provider = request.getProvider();
+        if (provider == Provider.REVIEW) {
+            throw new GeneralException(ErrorStatus.UNSUPPORTED_OAUTH_PROVIDER);
+        }
         String providerUserId = request.getProviderUserId();
 
         log.info("회원가입 시도: provider={}, providerUserId={}", provider, providerUserId);

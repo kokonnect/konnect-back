@@ -13,6 +13,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.ResponseEntity;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,6 +28,36 @@ import org.springframework.web.bind.annotation.*;
 public class NativeAuthController {
 
     private final NativeAuthService nativeAuthService;
+
+    @Value("${review.login.id}")
+    private String reviewId;
+    @Value("${review.login.password}")
+    private String reviewPassword;
+
+    public record ReviewLoginRequest(String loginId, String password) {}
+
+    @PostMapping("/review-login")
+    public ResponseEntity<ApiResponse<OAuthLoginResponse>> reviewLogin(@RequestBody(required = false) ReviewLoginRequest request) {
+        if (reviewId.isBlank() || reviewPassword.isBlank()) {
+            return ResponseEntity.notFound().build();
+        }
+        if (request == null || !(matches(reviewId, request.loginId()) & matches(reviewPassword, request.password()))) {
+            return ResponseEntity.status(401).build();
+        }
+        OAuthLoginResponse result;
+        try {
+            result = nativeAuthService.loginReviewMember();
+        } catch (DataIntegrityViolationException concurrentCreation) {
+            // A concurrent first login can win the unique provider/account insert.
+            result = nativeAuthService.loginReviewMember();
+        }
+        return ResponseEntity.ok(ApiResponse.onSuccess(result));
+    }
+
+    private boolean matches(String expected, String supplied) {
+        return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                supplied == null ? new byte[0] : supplied.getBytes(StandardCharsets.UTF_8));
+    }
 
     @PostMapping("/oauth/login")
     @Operation(
