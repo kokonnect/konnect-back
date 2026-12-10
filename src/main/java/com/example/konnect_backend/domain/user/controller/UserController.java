@@ -2,6 +2,7 @@
 package com.example.konnect_backend.domain.user.controller;
 
 import com.example.konnect_backend.domain.user.dto.*;
+import com.example.konnect_backend.domain.user.service.AccountDeletionService;
 import com.example.konnect_backend.domain.user.service.LanguagePreferenceService;
 import com.example.konnect_backend.domain.user.service.UserService;
 import com.example.konnect_backend.global.ApiResponse;
@@ -21,6 +22,15 @@ public class UserController {
 
     private final UserService userService;
     private final LanguagePreferenceService languagePreferenceService;
+
+    private final AccountDeletionService accountDeletionService;
+
+    @DeleteMapping("/me")
+    @Operation(summary = "회원 탈퇴")
+    public ApiResponse<Void> deleteMe() {
+        accountDeletionService.deleteCurrentUser();
+        return ApiResponse.onSuccess(null);
+    }
 
     @PostMapping("/children")
     @Operation(summary = "자녀 추가", description = "현재 로그인한 사용자에게 자녀를 추가합니다.")
