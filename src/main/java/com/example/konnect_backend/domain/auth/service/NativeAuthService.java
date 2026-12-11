@@ -35,6 +35,7 @@ public class NativeAuthService {
     private final UserRepository userRepository;
     private final SocialAccountRepository socialAccountRepository;
     private final JwtTokenProvider jwtTokenProvider;
+    private final AppleTokenService appleTokenService;
     private final DataMergeService dataMergeService;
 
     /**
@@ -76,6 +77,7 @@ public class NativeAuthService {
                 dataMergeService.mergeGuestToUser(deviceUuid, user.getId());
             }
 
+            appleTokenService.exchange(existingSocialAccount.get(), request.getAuthorizationCode());
             return memberLogin(user, provider);
 
         }
@@ -153,6 +155,7 @@ public class NativeAuthService {
         String accessToken = jwtTokenProvider.createToken(user.getId(), "USER");
         String refreshToken = jwtTokenProvider.createRefreshToken(user.getId());
 
+        appleTokenService.exchange(socialAccount, request.getAuthorizationCode());
         log.info("회원가입 완료: userId={}", user.getId());
         return SignUpResponse.of(user.getId(), accessToken, refreshToken);
     }

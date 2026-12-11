@@ -2,6 +2,7 @@ package com.example.konnect_backend.domain.user.entity;
 
 import com.example.konnect_backend.domain.user.entity.status.Provider;
 import com.example.konnect_backend.global.common.BaseEntity;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -26,6 +27,14 @@ public class SocialAccount extends BaseEntity {
 
     @Column(nullable = false)
     private String providerUserId;   // Google=sub, Kakao=id
+
+    @JsonIgnore
+    @Column(name = "apple_refresh_token", length = 512)
+    private String appleRefreshToken;
+
+    public void updateAppleRefreshToken(String token) {
+        this.appleRefreshToken = token;
+    }
 
     public void changeUser(User newUser) {
         this.user = newUser;

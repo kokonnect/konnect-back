@@ -9,7 +9,10 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import com.example.konnect_backend.domain.auth.service.AppleTokenService;
+import com.example.konnect_backend.domain.user.entity.status.Provider;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -17,12 +20,19 @@ public class AccountDeletionService {
 
     private final EntityManager entityManager;
 
-    @Transactional
+    private final TransactionTemplate transactions;
+    private final AppleTokenService appleTokens;
+
     public void deleteCurrentUser() {
         Long id = SecurityUtil.getCurrentUserIdOrNull();
         if (id == null) {
             throw new GeneralException(ErrorStatus.UNAUTHORIZED);
         }
+        List<String> tokens = transactions.execute(status -> deleteAccount(id));
+        tokens.forEach(appleTokens::revoke);
+    }
+
+    private List<String> deleteAccount(Long id) {
         User user = entityManager.find(User.class, id, LockModeType.PESSIMISTIC_WRITE);
         if (user == null) {
             throw new GeneralException(ErrorStatus.USER_NOT_FOUND);
@@ -51,9 +61,15 @@ public class AccountDeletionService {
         execute("delete from FcmToken f where f.user.id = :id", id);
         execute("delete from UserGeneratedMessage m where m.user.id = :id", id);
         execute("delete from UserTemplateScrap s where s.user.id = :id", id);
+        List<String> tokens = entityManager.createQuery("""
+                select a.appleRefreshToken from SocialAccount a
+                where a.user.id = :id and a.provider = :provider and a.appleRefreshToken is not null
+                """, String.class).setParameter("id", id).setParameter("provider", Provider.APPLE)
+                .getResultList();
         execute("delete from SocialAccount a where a.user.id = :id", id);
         execute("update Device d set d.user = null where d.user.id = :id", id);
         entityManager.remove(user);
+        return tokens;
     }
 
     private void execute(String query, Long userId) {

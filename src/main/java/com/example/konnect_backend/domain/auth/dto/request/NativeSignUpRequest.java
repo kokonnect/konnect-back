@@ -35,4 +35,6 @@ public class NativeSignUpRequest {
 
     @Schema(description = "디바이스 토큰")
     private String deviceUuid;
+    @Schema(description = "Apple 전용 일회성 인증 코드")
+    private String authorizationCode;
 }

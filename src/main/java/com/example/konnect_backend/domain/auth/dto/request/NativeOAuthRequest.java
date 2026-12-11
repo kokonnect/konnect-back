@@ -26,4 +26,6 @@ public class NativeOAuthRequest {
 
     // NativeOAuthRequest.java에 추가
     private String idToken; // Apple 전용
+    @Schema(description = "Apple 전용 일회성 인증 코드")
+    private String authorizationCode;
 }

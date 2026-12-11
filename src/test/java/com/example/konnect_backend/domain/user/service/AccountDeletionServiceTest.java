@@ -4,6 +4,8 @@ import com.example.konnect_backend.domain.user.entity.Child;
 import com.example.konnect_backend.domain.user.entity.Device;
 import com.example.konnect_backend.domain.user.entity.User;
 import com.example.konnect_backend.domain.schedule.entity.Schedule;
+import com.example.konnect_backend.domain.auth.service.AppleTokenService;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +31,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import(AccountDeletionService.class)
 class AccountDeletionServiceTest {
+    @MockBean
+    AppleTokenService appleTokens;
     @Autowired EntityManager em;
     @Autowired AccountDeletionService service;
 

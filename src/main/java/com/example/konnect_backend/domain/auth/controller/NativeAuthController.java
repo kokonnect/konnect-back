@@ -69,7 +69,8 @@ public class NativeAuthController {
                     - `isMember: true` → 기존 회원, 서비스 JWT 토큰 반환
                     - `isMember: false` → 신규 사용자, 회원가입 필요 (providerUserId 반환)
 
-                    **지원 제공자:** KAKAO, GOOGLE
+                    **지원 제공자:** KAKAO, GOOGLE, APPLE
+                    APPLE 로그인 시 idToken과 선택값 authorizationCode를 보냅니다.
                     """
     )
     @ApiResponses(value = {
@@ -101,10 +102,11 @@ public class NativeAuthController {
 
                     **필수 정보:**
                     - providerUserId: 소셜 로그인 시 받은 ID
-                    - provider: KAKAO 또는 GOOGLE
+                    - provider: KAKAO, GOOGLE 또는 APPLE
                     - name: 사용자 이름
 
                     **선택 정보:**
+                    - authorizationCode: APPLE 로그인에서 받은 일회성 인증 코드
                     - email: 이메일
                     - language: 선호 언어
                     - guestToken: 게스트 토큰 (데이터 병합용)
